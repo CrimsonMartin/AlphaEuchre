@@ -191,7 +191,7 @@ class EuchreGame:
         """
         Current player passes on calling trump.
         Returns True if round advances, False if still in same round.
-        Returns 'hand_over' if everyone passes (no stick-the-dealer).
+        The dealer cannot pass in round 2 (stick the dealer).
         """
         if self.state.phase not in [
             GamePhase.TRUMP_SELECTION_ROUND1,
@@ -199,21 +199,23 @@ class EuchreGame:
         ]:
             raise ValueError("Not in trump selection phase")
 
+        if (
+            self.state.phase == GamePhase.TRUMP_SELECTION_ROUND2
+            and self.state.current_player_position == self.state.dealer_position
+        ):
+            raise ValueError(
+                "Dealer cannot pass in round 2 (stick the dealer)"
+            )
+
         self.state.next_player()
 
         # Check if we've gone around the table
         next_after_dealer = (self.state.dealer_position + 1) % 4
         if self.state.current_player_position == next_after_dealer:
-            if self.state.phase == GamePhase.TRUMP_SELECTION_ROUND1:
-                # Move to round 2
-                self.state.phase = GamePhase.TRUMP_SELECTION_ROUND2
-                return True
-            else:
-                # Round 2 complete - everyone passed, hand is over
-                # Move dealer and start new hand
-                self.state.dealer_position = (self.state.dealer_position + 1) % 4
-                self.state.phase = GamePhase.HAND_COMPLETE
-                return "hand_over"
+            # Round 1 complete - move to round 2 (round 2 cannot complete by
+            # passing: the dealer is stuck)
+            self.state.phase = GamePhase.TRUMP_SELECTION_ROUND2
+            return True
 
         return False
 
