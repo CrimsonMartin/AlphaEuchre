@@ -25,7 +25,7 @@ class BasicEuchreNN(nn.Module):
         trump_hidden_sizes=[64, 32],
         discard_hidden_sizes=[32],
         card_output_size=24,
-        trump_output_size=5,  # 4 suits + pass
+        trump_output_size=9,  # 4 suits + pass + 4 suits alone (0-3 call, 4 pass, 5-8 alone)
         discard_output_size=24,
         use_cuda=True,
         temperature=1.0,  # Temperature for softmax scaling (1.0 = neutral, <1 sharpens, >1 softens)

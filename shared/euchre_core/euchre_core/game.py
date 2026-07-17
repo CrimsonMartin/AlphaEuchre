@@ -76,9 +76,18 @@ class GameState:
         """Get the player whose turn it is"""
         return self.players[self.current_player_position]
 
+    @property
+    def sitting_out_position(self) -> Optional[int]:
+        """Position sitting out this hand (alone caller's partner), if any"""
+        if self.going_alone and self.alone_player_position is not None:
+            return (self.alone_player_position + 2) % 4
+        return None
+
     def next_player(self):
-        """Move to the next player"""
+        """Move to the next player, skipping anyone sitting out"""
         self.current_player_position = (self.current_player_position + 1) % 4
+        if self.current_player_position == self.sitting_out_position:
+            self.current_player_position = (self.current_player_position + 1) % 4
 
     def get_team_for_position(self, position: int) -> int:
         """Get team number (1 or 2) for a player position"""
@@ -292,7 +301,14 @@ class EuchreGame:
             # Winner of last trick leads
             lead_position = self.state.tricks_played[-1].get_winner()
 
-        self.state.current_trick = Trick(lead_position, self.state.trump)
+        # Alone hands: the caller's partner sits out (3-card tricks)
+        num_players = 3 if self.state.going_alone else 4
+        if lead_position == self.state.sitting_out_position:
+            lead_position = (lead_position + 1) % 4
+
+        self.state.current_trick = Trick(
+            lead_position, self.state.trump, num_players=num_players
+        )
         self.state.current_player_position = lead_position
 
     def play_card(self, card: Card) -> Dict[str, Any]:

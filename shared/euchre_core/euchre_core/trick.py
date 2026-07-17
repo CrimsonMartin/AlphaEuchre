@@ -10,33 +10,35 @@ from .player import Player
 class Trick:
     """Represents a single trick in Euchre"""
 
-    def __init__(self, lead_player_position: int, trump: Suit):
+    def __init__(self, lead_player_position: int, trump: Suit, num_players: int = 4):
         """
         Initialize a trick.
-        
+
         Args:
             lead_player_position: Position of the player who leads
             trump: The trump suit for this hand
+            num_players: Players participating (3 when someone goes alone)
         """
         self.lead_position = lead_player_position
         self.trump = trump
+        self.num_players = num_players
         self.cards: List[Tuple[int, Card]] = []  # (player_position, card)
         self.lead_suit: Optional[Suit] = None
 
     def add_card(self, player_position: int, card: Card):
         """Add a card played by a player to this trick"""
-        if len(self.cards) >= 4:
-            raise ValueError("Trick already has 4 cards")
-        
+        if len(self.cards) >= self.num_players:
+            raise ValueError(f"Trick already has {self.num_players} cards")
+
         # First card determines lead suit
         if not self.cards:
             self.lead_suit = card.effective_suit(self.trump)
-        
+
         self.cards.append((player_position, card))
 
     def is_complete(self) -> bool:
-        """Check if all 4 players have played"""
-        return len(self.cards) == 4
+        """Check if all participating players have played"""
+        return len(self.cards) == self.num_players
 
     def get_winner(self) -> int:
         """

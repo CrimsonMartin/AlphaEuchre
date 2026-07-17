@@ -39,6 +39,10 @@ from model_manager import ModelManager
 shutdown_requested = False
 
 
+class _SkipDB(Exception):
+    """Raised internally to skip DB writes when --no-db is set."""
+
+
 def signal_handler(signum, frame):
     """Handle Ctrl+C gracefully"""
     global shutdown_requested
@@ -97,8 +101,24 @@ Examples:
         help="Number of PPO epochs per batch (default: 4)",
     )
     parser.add_argument(
-        "--exploration-rate", type=float, default=0.1,
-        help="Epsilon-greedy exploration rate (default: 0.1)",
+        "--exploration-rate", type=float, default=0.0,
+        help="Epsilon-greedy exploration rate (default: 0.0; nonzero biases PPO ratios)",
+    )
+    parser.add_argument(
+        "--eval-every", type=int, default=25,
+        help="Evaluate vs random opponents every N updates (default: 25)",
+    )
+    parser.add_argument(
+        "--eval-games", type=int, default=100,
+        help="Number of evaluation games (default: 100)",
+    )
+    parser.add_argument(
+        "--no-db", action="store_true",
+        help="Skip database entirely; save checkpoints locally with torch.save",
+    )
+    parser.add_argument(
+        "--checkpoint-dir", type=str, default="checkpoints",
+        help="Local checkpoint directory used with --no-db (default: checkpoints)",
     )
     parser.add_argument(
         "--num-updates", type=int, default=1000,
@@ -123,6 +143,19 @@ Examples:
     parser.add_argument(
         "--opponent-update-interval", type=int, default=20,
         help="Update self-play opponent every N updates (default: 20)",
+    )
+    parser.add_argument(
+        "--opponent-pool-size", type=int, default=10,
+        help="Max snapshots kept in the self-play league pool (default: 10)",
+    )
+    parser.add_argument(
+        "--seed-opponent", action="append", default=[],
+        help="Checkpoint file to seed the league pool with (repeatable)",
+    )
+    parser.add_argument(
+        "--rollout-workers", type=int,
+        default=max(1, min(22, (os.cpu_count() or 4) - 2)),
+        help="CPU rollout worker processes (0 = in-process rollouts)",
     )
     parser.add_argument(
         "--no-cuda", action="store_true", help="Disable CUDA even if available",
@@ -173,42 +206,80 @@ Examples:
     print()
 
     # Test database connection
-    try:
-        print("Testing database connection...")
-        conn = psycopg2.connect(database_url)
-        conn.close()
-        print("Database connection successful")
-        print()
-    except Exception as e:
-        print(f"Database connection failed: {e}")
-        print("\nPlease check your DATABASE_URL and ensure the database is running.")
-        sys.exit(1)
+    if not args.no_db:
+        try:
+            print("Testing database connection...")
+            conn = psycopg2.connect(database_url)
+            conn.close()
+            print("Database connection successful")
+            print()
+        except Exception as e:
+            print(f"Database connection failed: {e}")
+            print("\nPlease check your DATABASE_URL and ensure the database is running.")
+            sys.exit(1)
 
     # Initialize model manager
-    model_manager = ModelManager(database_url)
+    model_manager = ModelManager(database_url) if not args.no_db else None
+
+    checkpoint_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), args.checkpoint_dir)
+    if args.no_db:
+        os.makedirs(checkpoint_dir, exist_ok=True)
+
+    def save_checkpoint(model_to_save, name, update_num, fitness, run_id_, is_best, elo):
+        """Save model via DB when available, else torch.save locally."""
+        if model_manager is not None:
+            return model_manager.save_model(
+                model_to_save, name, update_num, fitness, run_id_,
+                is_best=is_best, elo_rating=elo,
+            )
+        path = os.path.join(checkpoint_dir, f"{name}.pt")
+        torch.save(
+            {
+                "state_dict": model_to_save.state_dict(),
+                "critic_state_dict": critic.state_dict(),
+                "update": update_num,
+                "fitness": fitness,
+                "elo": elo,
+            },
+            path,
+        )
+        return path
+
+    # Create critic network
+    critic = EuchreCritic(use_cuda=use_cuda)
+    print("Critic network created")
+    print()
 
     # Load or create actor model
     if args.load_model:
         print(f"Loading model {args.load_model}...")
-        model = model_manager.load_model(args.load_model)
-        if model is None:
-            print(f"Failed to load model {args.load_model}")
+        if args.no_db and os.path.exists(args.load_model):
+            model = ArchitectureRegistry.create_model(args.architecture, use_cuda=use_cuda)
+            ckpt = torch.load(args.load_model, map_location="cpu", weights_only=True)
+            model.load_state_dict(ckpt["state_dict"])
+            if "critic_state_dict" in ckpt:
+                critic.load_state_dict(ckpt["critic_state_dict"])
+                print("Critic weights restored from checkpoint")
+            print(f"Model loaded from checkpoint file: {args.load_model}")
+            print()
+        elif model_manager is not None:
+            model = model_manager.load_model(args.load_model)
+            if model is None:
+                print(f"Failed to load model {args.load_model}")
+                sys.exit(1)
+            arch_type = ArchitectureRegistry.get_architecture_type(model)
+            arch_info = ArchitectureRegistry.get_architecture_info(arch_type)
+            print(f"Model loaded: {arch_info['name']}")
+            print()
+        else:
+            print(f"Model file not found: {args.load_model}")
             sys.exit(1)
-        arch_type = ArchitectureRegistry.get_architecture_type(model)
-        arch_info = ArchitectureRegistry.get_architecture_info(arch_type)
-        print(f"Model loaded: {arch_info['name']}")
-        print()
     else:
         print(f"Creating new {args.architecture} model...")
         model = ArchitectureRegistry.create_model(args.architecture, use_cuda=use_cuda)
         arch_info = ArchitectureRegistry.get_architecture_info(args.architecture)
         print(f"New model created: {arch_info['name']}")
         print()
-
-    # Create critic network
-    critic = EuchreCritic(use_cuda=use_cuda)
-    print("Critic network created")
-    print()
 
     # Create training run ID
     run_id = str(uuid.uuid4())
@@ -217,6 +288,8 @@ Examples:
 
     # Create database entry for training run
     try:
+        if args.no_db:
+            raise _SkipDB()
         conn = psycopg2.connect(database_url)
         cur = conn.cursor()
         cur.execute(
@@ -234,6 +307,8 @@ Examples:
         conn.commit()
         cur.close()
         conn.close()
+    except _SkipDB:
+        pass
     except Exception as e:
         print(f"Warning: Could not create training run in DB: {e}")
 
@@ -252,12 +327,33 @@ Examples:
         use_cuda=use_cuda,
         self_play=args.self_play,
         opponent_update_interval=args.opponent_update_interval,
+        opponent_pool_size=args.opponent_pool_size,
     )
+
+    for seed_path in args.seed_opponent:
+        seed_ckpt = torch.load(seed_path, map_location="cpu", weights_only=True)
+        seed_sd = seed_ckpt["state_dict"]
+        # Legacy checkpoints may have a narrower trump head (no alone actions).
+        # The final trump layer is the bias with the highest layer index.
+        trump_bias_keys = [
+            k for k in seed_sd if k.startswith("trump_network.") and k.endswith(".bias")
+        ]
+        final_key = max(trump_bias_keys, key=lambda k: int(k.split(".")[1]))
+        trump_out = seed_sd[final_key].shape[0]
+        seed_model = BasicEuchreNN(trump_output_size=trump_out, use_cuda=use_cuda)
+        seed_model.load_state_dict(seed_sd)
+        trainer.add_opponent_snapshot(seed_model)
+        print(f"League pool seeded with {seed_path} (trump head: {trump_out})")
 
     # Initialize self-play opponent
     if args.self_play:
         trainer.update_opponent()
         print("Self-play opponent initialized")
+        print()
+
+    if args.rollout_workers > 0:
+        trainer.init_rollout_pool(args.rollout_workers)
+        print(f"Rollout pool started: {args.rollout_workers} workers")
         print()
 
     print("=" * 70)
@@ -278,20 +374,9 @@ Examples:
             print(f"Update {update}/{args.num_updates}")
             print("-" * 70)
 
-            # Collect batch of episodes
+            # Collect batch of episodes (vectorized lock-step rollout)
             print(f"  Playing {args.batch_size} games...")
-            episodes = []
-            for game_num in range(args.batch_size):
-                if shutdown_requested:
-                    break
-                episode = trainer.play_game()
-                episodes.append(episode)
-
-                if (game_num + 1) % 10 == 0:
-                    print(
-                        f"\r  {game_num + 1}/{args.batch_size} games complete",
-                        end="", flush=True,
-                    )
+            episodes = trainer.play_games_parallel(args.batch_size)
 
             if shutdown_requested:
                 break
@@ -300,8 +385,10 @@ Examples:
             total_trump_opportunities = 0
             total_trump_calls_action = 0
             total_euchres = 0
+            total_alone = 0
             for ep in episodes:
                 total_euchres += sum(ep.euchres.values())
+                total_alone += ep.alone_calls
                 for t in ep.trump_transitions:
                     total_trump_opportunities += 1
                     if t.action_idx != 4:
@@ -327,6 +414,7 @@ Examples:
             print(f"    Win Rate:        {stats['win_rate']:.2%}")
             print(f"    Running Reward:  {stats['running_reward']:.4f}")
             print(f"    Trump Call Rate: {trump_call_rate:.1%}")
+            print(f"    Alone Rate:      {total_alone / max(1, total_trump_calls_action):.1%}")
             print(f"    Euchre Rate:     {euchre_rate:.1%}")
             print(f"    Total Games:     {trainer.total_games}")
             print()
@@ -337,8 +425,20 @@ Examples:
                 print(f"  Self-play opponent updated (pool size: {len(trainer.opponent_pool)})")
                 print()
 
+            # Periodic evaluation vs pure-random opponents
+            if args.eval_every > 0 and update % args.eval_every == 0:
+                print(f"  Evaluating vs random ({args.eval_games} games)...")
+                eval_stats = trainer.evaluate(args.eval_games)
+                print(f"    Eval Win Rate:   {eval_stats['win_rate']:.2%}")
+                print(f"    Eval Call Rate:  {eval_stats['trump_call_rate']:.1%}")
+                print(f"    Eval Euchre Rate:{eval_stats['euchre_rate']:.1%}")
+                print(f"    Eval Alone Rate: {eval_stats['alone_rate']:.1%}")
+                print()
+
             # Update database
             try:
+                if args.no_db:
+                    raise _SkipDB()
                 conn = psycopg2.connect(database_url)
                 cur = conn.cursor()
                 cur.execute(
@@ -363,6 +463,8 @@ Examples:
                 conn.commit()
                 cur.close()
                 conn.close()
+            except _SkipDB:
+                pass
             except Exception as e:
                 print(f"  Warning: Could not update database: {e}")
 
@@ -372,14 +474,14 @@ Examples:
 
                 estimated_elo = 1500 + (stats["win_rate"] - 0.5) * 1000
 
-                model_id = model_manager.save_model(
+                model_id = save_checkpoint(
                     model,
                     f"PPO-Update{update}",
                     update,
                     stats["running_reward"],
                     run_id,
-                    is_best=(stats["avg_reward"] > best_avg_reward),
-                    elo_rating=estimated_elo,
+                    stats["avg_reward"] > best_avg_reward,
+                    estimated_elo,
                 )
 
                 if model_id and stats["avg_reward"] > best_avg_reward:
@@ -395,6 +497,8 @@ Examples:
         print(f"\n\nTraining error: {e}")
         import traceback
         traceback.print_exc()
+    finally:
+        trainer.close_rollout_pool()
 
     # Save final model
     print("\n" + "=" * 70)
@@ -408,18 +512,20 @@ Examples:
         1500 + (trainer.total_wins / max(1, trainer.total_games) - 0.5) * 1000
     )
 
-    final_model_id = model_manager.save_model(
+    final_model_id = save_checkpoint(
         model,
         f"PPO-Final-Update{update}",
         update,
         trainer.avg_reward,
         run_id,
-        is_best=True,
-        elo_rating=estimated_elo,
+        True,
+        estimated_elo,
     )
 
     # Update database status
     try:
+        if args.no_db:
+            raise _SkipDB()
         conn = psycopg2.connect(database_url)
         cur = conn.cursor()
         cur.execute(
@@ -433,6 +539,8 @@ Examples:
         conn.commit()
         cur.close()
         conn.close()
+    except _SkipDB:
+        pass
     except Exception as e:
         print(f"Warning: Could not update training run status: {e}")
 
