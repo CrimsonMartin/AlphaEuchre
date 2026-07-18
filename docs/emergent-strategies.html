@@ -1,0 +1,451 @@
+<title>What EuchreBot Taught Itself</title>
+<style>
+  :root {
+    --paper: #FAF7F0;
+    --ink: #23281F;
+    --ink-2: #5A6154;
+    --ink-3: #8B917F;
+    --felt: #1F6B4A;
+    --felt-deep: #14523A;
+    --card-red: #B3392E;
+    --line: #E2DDD0;
+    --card-bg: #FFFFFF;
+    --bar-track: #EFEBE0;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #14171A;
+      --ink: #E6E4D9;
+      --ink-2: #A8AC9E;
+      --ink-3: #767B6E;
+      --felt: #4CAF82;
+      --felt-deep: #6BC79A;
+      --card-red: #E0685C;
+      --line: #2A2E28;
+      --card-bg: #1B1F1D;
+      --bar-track: #22261F;
+    }
+  }
+  :root[data-theme="light"] {
+    --paper: #FAF7F0; --ink: #23281F; --ink-2: #5A6154; --ink-3: #8B917F;
+    --felt: #1F6B4A; --felt-deep: #14523A; --card-red: #B3392E;
+    --line: #E2DDD0; --card-bg: #FFFFFF; --bar-track: #EFEBE0;
+  }
+  :root[data-theme="dark"] {
+    --paper: #14171A; --ink: #E6E4D9; --ink-2: #A8AC9E; --ink-3: #767B6E;
+    --felt: #4CAF82; --felt-deep: #6BC79A; --card-red: #E0685C;
+    --line: #2A2E28; --card-bg: #1B1F1D; --bar-track: #22261F;
+  }
+
+  html { background: var(--paper); }
+  body {
+    font-family: Charter, "Bitstream Charter", Cambria, Georgia, serif;
+    color: var(--ink);
+    background: var(--paper);
+    line-height: 1.6;
+    margin: 0;
+  }
+  .wrap { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
+
+  .eyebrow {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--felt); margin: 0 0 0.75rem;
+  }
+  h1 {
+    font-size: clamp(2rem, 5vw, 2.9rem); line-height: 1.12; margin: 0 0 1rem;
+    font-weight: 700; letter-spacing: -0.015em; text-wrap: balance;
+  }
+  .lede { font-size: 1.12rem; color: var(--ink-2); margin: 0 0 0.5rem; max-width: 40rem; }
+  .suits { color: var(--card-red); letter-spacing: 0.2em; font-size: 1rem; }
+  .suits .black { color: var(--ink); }
+
+  h2 {
+    font-size: 1.45rem; margin: 3.2rem 0 0.4rem; letter-spacing: -0.01em;
+    text-wrap: balance;
+  }
+  h2 .num {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.8rem; color: var(--card-red); vertical-align: 0.35em;
+    letter-spacing: 0.08em; margin-right: 0.5rem;
+  }
+  p { margin: 0.9rem 0; max-width: 42rem; }
+  strong { font-weight: 700; }
+  .k { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.9em; }
+
+  .rule { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
+
+  /* headline stat band */
+  .statband {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: 1px; background: var(--line); border: 1px solid var(--line);
+    border-radius: 6px; overflow: hidden; margin: 2rem 0 0;
+  }
+  .stat { background: var(--card-bg); padding: 0.9rem 1rem; }
+  .stat .v {
+    font-size: 1.55rem; font-weight: 700; letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums; color: var(--felt-deep);
+  }
+  .stat .l { font-size: 0.78rem; color: var(--ink-2); line-height: 1.35; margin-top: 0.15rem; }
+
+  /* chain */
+  .chain {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem;
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.8rem; margin: 1.4rem 0;
+  }
+  .gen {
+    border: 1px solid var(--line); background: var(--card-bg);
+    border-radius: 5px; padding: 0.45rem 0.6rem; line-height: 1.35;
+  }
+  .gen b { display: block; font-size: 0.85rem; color: var(--ink); }
+  .gen span { color: var(--ink-2); font-size: 0.72rem; }
+  .beats { color: var(--felt); white-space: nowrap; font-size: 0.75rem; }
+
+  /* bar charts */
+  figure { margin: 1.6rem 0; }
+  figcaption {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--ink-2); margin-bottom: 0.7rem;
+  }
+  .bars { display: grid; gap: 6px; }
+  .brow { display: grid; grid-template-columns: 6.5rem 1fr 3.4rem; align-items: center; gap: 0.6rem; }
+  .brow .bl {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.75rem; color: var(--ink-2); text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  .track { background: var(--bar-track); border-radius: 4px; height: 16px; position: relative; }
+  .fill {
+    position: absolute; inset: 0 auto 0 0; border-radius: 4px;
+    background: var(--felt); min-width: 2px;
+  }
+  .brow .bv {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.78rem; font-variant-numeric: tabular-nums; color: var(--ink);
+  }
+  .brow:hover .fill { background: var(--felt-deep); }
+  figure .note { font-size: 0.85rem; color: var(--ink-2); margin-top: 0.6rem; }
+
+  /* comparison table */
+  .tablewrap { overflow-x: auto; margin: 1.4rem 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 0.92rem; }
+  th, td { text-align: left; padding: 0.55rem 0.9rem 0.55rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase;
+    color: var(--ink-2); font-weight: 500;
+  }
+  td.n { font-variant-numeric: tabular-nums; font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: 0.85rem; }
+  td .up { color: var(--felt-deep); font-weight: 700; }
+  td .flat { color: var(--ink-3); }
+  td .down { color: var(--card-red); font-weight: 700; }
+
+  /* callouts */
+  .callout {
+    border-left: 3px solid var(--card-red); background: var(--card-bg);
+    border-radius: 0 6px 6px 0; padding: 0.9rem 1.1rem; margin: 1.6rem 0;
+    font-size: 0.95rem;
+  }
+  .callout.green { border-left-color: var(--felt); }
+  .callout p { margin: 0.3rem 0; }
+
+  /* alone trajectory */
+  .traj { width: 100%; height: auto; display: block; }
+  .traj text {
+    font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    font-size: 10px; fill: var(--ink-2);
+  }
+  .traj .axis { stroke: var(--line); stroke-width: 1; }
+  .traj .curve { stroke: var(--felt); stroke-width: 2; fill: none; }
+  .traj .pt { fill: var(--felt-deep); }
+  .traj .anno { fill: var(--ink-2); font-size: 10px; }
+
+  footer { margin-top: 4rem; font-size: 0.8rem; color: var(--ink-3); }
+  footer .k { font-size: 0.75rem; }
+</style>
+
+<div class="wrap">
+  <p class="eyebrow">EuchreBot · self-play findings · July 2026</p>
+  <h1>What the bot taught itself</h1>
+  <p class="lede">
+    Eight generations of a small neural network learned euchre with no strategy
+    coded in anywhere. Its reward was only what the game itself pays: points for
+    hands won, tricks taken, games won. Everything below <em>emerged</em> — and
+    was measured afterward, never trained toward.
+  </p>
+  <p class="suits">♠ <span class="black">♥</span> ♦ <span class="black">♣</span></p>
+
+  <div class="statband">
+    <div class="stat"><div class="v">~20M</div><div class="l">self-play games, 8 generations</div></div>
+    <div class="stat"><div class="v">100%</div><div class="l">game win rate vs. random players</div></div>
+    <div class="stat"><div class="v">68–77%</div><div class="l">each generation beats the previous head-to-head</div></div>
+    <div class="stat"><div class="v">0</div><div class="l">strategy rules in the reward function</div></div>
+  </div>
+
+  <hr class="rule">
+
+  <h2>The lineage</h2>
+  <p>
+    Each generation trained by playing against copies and ancestors of itself,
+    then met its predecessor in a 500-game match. Every generation won that
+    match decisively:
+  </p>
+  <div class="chain">
+    <div class="gen"><b>E</b><span>shaped</span></div>
+    <span class="beats">◀ 77% ─</span>
+    <div class="gen"><b>F</b><span>outcomes only</span></div>
+    <span class="beats">◀ 72% ─</span>
+    <div class="gen"><b>G</b><span>league pool</span></div>
+    <span class="beats">◀ 72% ─</span>
+    <div class="gen"><b>H</b><span>+ go-alone</span></div>
+    <span class="beats">◀ 70% ─</span>
+    <div class="gen"><b>I</b><span>league</span></div>
+    <span class="beats">◀ 69% ─</span>
+    <div class="gen"><b>J</b><span>league</span></div>
+    <span class="beats">◀ 68% ─</span>
+    <div class="gen"><b>K</b><span>champion</span></div>
+  </div>
+  <p>
+    Run E used a small hand-crafted bonus to encourage calling with strong
+    hands. Run F removed it — and beat run E anyway. Everything from run F
+    onward is pure self-discovery.
+  </p>
+  <p>
+    One honest wrinkle: the ladder is not fully transitive. K beats J by 68%,
+    but K beats H — three generations back — by only 69%, not the ~97% that
+    chaining those margins would predict. Later generations are genuinely
+    better (their euchre rate, partner discipline, and alone play all improved
+    on absolute measures), but a meaningful share of each 68% is
+    style-counter-style, rock-paper-scissors among near-peers rather than pure
+    skill distance.
+  </p>
+
+  <h2><span class="num">01</span>It learned when to call trump</h2>
+  <p>
+    The model sees the turned-up card and its own five cards, and chooses call
+    or pass. Probability of calling, bucketed by an independent hand-strength
+    formula it has never seen:
+  </p>
+  <figure>
+    <figcaption>P(call) by hand strength · run H · 4,000 deals</figcaption>
+    <div class="bars">
+      <div class="brow"><span class="bl">junk</span><div class="track"><div class="fill" style="width:13%"></div></div><span class="bv">0.13</span></div>
+      <div class="brow"><span class="bl">weak</span><div class="track"><div class="fill" style="width:35%"></div></div><span class="bv">0.35</span></div>
+      <div class="brow"><span class="bl">middling</span><div class="track"><div class="fill" style="width:46%"></div></div><span class="bv">0.46</span></div>
+      <div class="brow"><span class="bl">good</span><div class="track"><div class="fill" style="width:88%"></div></div><span class="bv">0.88</span></div>
+      <div class="brow"><span class="bl">strong</span><div class="track"><div class="fill" style="width:98%"></div></div><span class="bv">0.98</span></div>
+      <div class="brow"><span class="bl">monster</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="bv">1.00</span></div>
+    </div>
+    <div class="note">
+      The curve isn't perfectly monotonic in raw strength — the model calls some
+      "weak" hands at elevated rates. Two independently trained generations agree
+      on exactly where, which suggests it's reading context the formula ignores:
+      whose team is dealing, and who pockets the turned-up card.
+    </div>
+  </figure>
+  <p>
+    Its calls got safer as they got smarter: the euchre rate on its own calls
+    fell from <span class="k">~50%</span> in early training to
+    <span class="k">14–18%</span>, while the call rate <em>rose</em>.
+  </p>
+
+  <h2><span class="num">02</span>It learned to go alone — the hard way</h2>
+  <p>
+    Going alone stakes your partner's help against a 4-point march. The engine
+    gained this option in the final generation, seeded so the model would try
+    it on ~18% of calls. What happened next is the clearest learning signature
+    in the whole project:
+  </p>
+  <figure>
+    <figcaption>Share of calls made alone · run H · 1,500 updates</figcaption>
+    <svg class="traj" viewBox="0 0 640 170" role="img" aria-label="Alone rate over training: starts at 18 percent, collapses to near zero for most of training, then rises to 9.4 percent at the end">
+      <line class="axis" x1="40" y1="140" x2="620" y2="140"></line>
+      <line class="axis" x1="40" y1="20" x2="40" y2="140"></line>
+      <text x="8" y="24">18%</text>
+      <text x="14" y="87">9%</text>
+      <text x="14" y="143">0%</text>
+      <text x="40" y="158">start</text>
+      <text x="300" y="158">update 750</text>
+      <text x="570" y="158">1,500</text>
+      <polyline class="curve" points="40,20 78,121 116,133 154,137 192,140 230,138 268,140 306,139 344,140 382,140 420,139 458,140 476,129 494,129 512,129 530,119 548,135 566,86 604,78"></polyline>
+      <circle class="pt" cx="40" cy="20" r="3.5"></circle>
+      <circle class="pt" cx="192" cy="140" r="3.5"></circle>
+      <circle class="pt" cx="604" cy="78" r="3.5"></circle>
+      <text class="anno" x="60" y="36">seeded at 18%</text>
+      <text class="anno" x="150" y="118">"never abandon your partner" — ~0% for 1,100 updates</text>
+      <text class="anno" x="480" y="66">rediscovered: 9.4%, selectively</text>
+    </svg>
+    <div class="note">
+      It first learned alone was a trap and abandoned it almost entirely. Then,
+      eleven hundred updates later, it brought the move back — but only for the
+      right hands.
+    </div>
+  </figure>
+  <figure>
+    <figcaption>When it goes alone · alone share of calls by hand strength · run H → run K (three generations later)</figcaption>
+    <div class="bars">
+      <div class="brow"><span class="bl">junk</span><div class="track"><div class="fill" style="width:0.4%"></div></div><span class="bv">0→0%</span></div>
+      <div class="brow"><span class="bl">middling</span><div class="track"><div class="fill" style="width:4.4%"></div></div><span class="bv">3→4%</span></div>
+      <div class="brow"><span class="bl">good</span><div class="track"><div class="fill" style="width:18.8%"></div></div><span class="bv">7→19%</span></div>
+      <div class="brow"><span class="bl">strong</span><div class="track"><div class="fill" style="width:46.1%"></div></div><span class="bv">28→46%</span></div>
+      <div class="brow"><span class="bl">monster</span><div class="track"><div class="fill" style="width:100%"></div></div><span class="bv">79→100%</span></div>
+    </div>
+    <div class="note">
+      Both bowers and help: alone, now essentially always. Anything less: bring
+      your partner. Three further generations of league play didn't change
+      <em>where</em> the threshold sits — they sharpened it: junk stayed at
+      zero while strong-hand alone attempts nearly doubled, and its euchre
+      rate still fell (19.6% → 14.7%).
+    </div>
+  </figure>
+
+  <h2><span class="num">03</span>It learned card craft</h2>
+  <p>
+    Measured over 200 instrumented games against random opponents (champion =
+    run K), versus what random play produces in the same spots:
+  </p>
+  <div class="tablewrap">
+    <table>
+      <thead>
+        <tr><th>Habit</th><th>Random</th><th>Champion</th><th>Verdict</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>Discards to create a void<br><span style="color:var(--ink-2);font-size:0.85rem">dealer dumps its last card of a suit so it can trump that suit later</span></td>
+          <td class="n">36.9%</td><td class="n">73.3%</td><td><span class="up">learned, 2× random</span></td>
+        </tr>
+        <tr>
+          <td>Wins with the cheapest sufficient card<br><span style="color:var(--ink-2);font-size:0.85rem">playing 4th, doesn't waste a bower where a ten wins</span></td>
+          <td class="n">61.1%</td><td class="n">71.2%</td><td><span class="up">learned</span></td>
+        </tr>
+        <tr>
+          <td>Sloughs its lowest card when beaten<br><span style="color:var(--ink-2);font-size:0.85rem">playing 4th with no winner available</span></td>
+          <td class="n">79.1%</td><td class="n">88.1%</td><td><span class="up">learned</span></td>
+        </tr>
+        <tr>
+          <td>Leads off-suit aces</td>
+          <td class="n">12.0%</td><td class="n">20.9%</td><td><span class="up">learned</span></td>
+        </tr>
+        <tr>
+          <td>Leads the right bower (share of all leads)</td>
+          <td class="n">4.6%</td><td class="n">8.9%</td><td><span class="up">learned</span></td>
+        </tr>
+        <tr>
+          <td>Leads low, wasteful trump</td>
+          <td class="n">23.4%</td><td class="n">16.3%</td><td><span class="up">suppressed</span></td>
+        </tr>
+        <tr>
+          <td>Leads trump when its team called<br><span style="color:var(--ink-2);font-size:0.85rem">the classic human convention — the wrong frame, it turns out (§04)</span></td>
+          <td class="n">31.6%</td><td class="n">35.1%</td><td><span class="flat">rule is length-based, not role-based</span></td>
+        </tr>
+        <tr>
+          <td>Trumps its partner's assured winner<br><span style="color:var(--ink-2);font-size:0.85rem">lower is better; some plays are forced</span></td>
+          <td class="n">9.6%</td><td class="n">11.0%</td><td><span class="down">its one persistent flaw</span></td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2><span class="num">04</span>Mining for strategies nobody thought to look for</h2>
+  <p>
+    Everything above grades the bot against <em>known</em> euchre wisdom — which
+    can only confirm or deny strategies we already had names for. To find what
+    it invented, we switched methods: log every decision with neutral context
+    features (seat, trick, trump holdings, score, who's winning), label each
+    action only relative to its alternatives (ducked when it could win, ruffed
+    from a void, won big vs. won cheap…), and rank every context×behavior cell
+    by how far the champion diverges from random and greedy baselines. The big
+    divergences are the emergent strategies — no hypothesis required.
+  </p>
+  <p>
+    <strong>Its trump-lead rule is about length, not role.</strong> Earlier we
+    reported it "declined" the human convention <em>lead trump when you called</em> —
+    its rate sat at random. The miner shows why: the convention was simply the
+    wrong frame. Holding 3+ trump, it leads trump <span class="k">89%</span> of
+    the time; with two, <span class="k">66%</span>; short, almost never. The rule
+    it found conditions on what's in its hand, not on who named the suit — and a
+    caller-conditioned metric couldn't see it.
+  </p>
+  <p>
+    <strong>From length, it leads trump low and banks the bowers.</strong> With
+    3+ trump its trump leads are the <em>cheap</em> ones —
+    <span class="k">74%</span> low-trump leads vs. <span class="k">0%</span> for
+    a greedy bot and <span class="k">47%</span> for random. Two opponents' trump
+    get pulled for one small card while the right bower waits. This is the
+    expert squeeze — never coded, directly contrary to greedy play.
+  </p>
+  <p>
+    <strong>It overrules "second hand low."</strong> Folk wisdom says the second
+    player should play low and let the trick ride to their partner. Holding a
+    singleton trump in second seat with a void, the champion ruffs immediately —
+    <span class="k">61.6%</span> vs. random's <span class="k">24.3%</span>.
+    It would rather bank the trick than trust the table.
+  </p>
+  <p>
+    <strong>Card conservation runs even when it's free.</strong> It sloughs its
+    lowest card at roughly twice the random rate in every context — including
+    hands already mathematically decided, where the discipline costs nothing.
+    The habit generalized past its usefulness rather than being re-derived
+    situation by situation.
+  </p>
+  <p>
+    <strong>Score awareness is its slowest lesson.</strong> At run H its call,
+    pass, and alone rates barely moved between ahead, behind, and match point —
+    essentially score-blind. Three generations later the first gradient has
+    appeared: alone attempts now tick up when behind
+    (<span class="k">2.5% → 3.3%</span>) and again near match point, and it
+    leads its boss trump more when the <em>opponents</em> sit at match point.
+    The effects are real but small — endgame adaptation is emerging in the
+    right direction, slowly, and remains the clearest room left in its game.
+  </p>
+  <p>
+    <strong>Where do later generations improve? The newest skill.</strong>
+    Diffing run K against run H with the same miner shows the biggest behavior
+    shifts concentrated almost entirely in <em>alone-hand play</em> — the skill
+    run H had only just acquired. Playing alone and winning, it now cashes its
+    aces more (<span class="k">27% → 38%</span> ace leads); alone with trump
+    length, it leads low trump more; alone in a lost hand, its sloughing got
+    tighter. Calling and normal trick play — skills that matured generations
+    ago — barely moved. Self-play spends its gradient where the policy is
+    youngest.
+  </p>
+  <p>
+    <strong>Protecting the partner's winners</strong> remains its weakest trick
+    habit — it over-trumps a partner who has the trick locked
+    (<span class="k">12.9%</span> vs. random's <span class="k">9.6%</span>).
+    Mechanically this makes sense: the mistake still wins the trick for the
+    team, so the cost only appears a trick or two later — the faintest signal
+    in the whole game. League training reduced it but hasn't eliminated it.
+  </p>
+
+  <div class="callout">
+    <p><strong>The strategy that had to be trained away.</strong>
+    When early versions trained against <em>random</em> opponents instead of
+    themselves, they converged on something ruthless: never call trump, let the
+    random players call garbage hands, and euchre them for 2 points a hand —
+    a 90% win rate with a 2% call rate. It wasn't a failure to learn; it was the
+    correct exploit of a bad opponent. Only self-play, where the opponent stops
+    donating euchres, made honest calling worth learning.</p>
+  </div>
+
+  <div class="callout green">
+    <p><strong>Method in one paragraph.</strong> PPO actor–critic over a 3-head
+    MLP (card / trump-call / discard decisions), rewards limited to euchre's own
+    scoring (±0.2 per point, ±0.05 per trick, final margin), opponents drawn
+    from a league of the model's own past snapshots seeded with prior
+    champions, 2,500-game batches on one RTX 3090 with 11–22 CPU rollout
+    workers (~130–250 games/second), ~20M games total across generations
+    E through K. Strategy metrics are
+    measured by replaying instrumented games against fixed baselines —
+    observation only, never fed back into training.</p>
+  </div>
+
+  <footer>
+    Champion model: <span class="k">checkpoints/runK/PPO-Final-Update600.pt</span> ·
+    lineage E→F→G→H→I→J→K, each beating its predecessor 68–77% over 500 games ·
+    analysis tools in <span class="k">services/ai-trainer/analysis/</span> ·
+    all percentages measured 2026-07-16/17.
+  </footer>
+</div>

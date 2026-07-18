@@ -278,6 +278,11 @@ def call_summary(calls, name):
 if __name__ == "__main__":
     ckpt = sys.argv[1]
     n = int(sys.argv[2]) if len(sys.argv) > 2 else 800
+    # Optional: a second checkpoint to diff against (what changed between
+    # generations), via: strategy_discovery.py <ckpt> <n> --vs <other_ckpt>
+    vs_ckpt = None
+    if "--vs" in sys.argv:
+        vs_ckpt = sys.argv[sys.argv.index("--vs") + 1]
 
     card_m, trump_m = make_policy(ckpt)
     print(f"mining {n} champion self-play games (all 4 seats)...")
@@ -302,3 +307,14 @@ if __name__ == "__main__":
 
     call_summary(champ_c, "champion")
     call_summary(rand_c, "random")
+
+    if vs_ckpt:
+        print(f"\nmining {n} games of comparison champion {vs_ckpt}...")
+        card_v, trump_v = make_policy(vs_ckpt)
+        vs_b, vs_c = run_games(card_v, trump_v, n)
+        vt = rate_table(vs_b)
+        print(f"\n== TOP DIVERGENCES: {ckpt} vs {vs_ckpt} ==")
+        print(f"{'context':38s} {'behavior':20s} {'new':>7s} {'old':>7s} {'n':>7s}")
+        for d, key, label, pc, pb, nc in divergences(ct, vt):
+            print(f"{key[0]+'='+key[1]:38s} {label:20s} {pc:7.1%} {pb:7.1%} {nc:7d}")
+        call_summary(vs_c, f"comparison ({vs_ckpt})")
