@@ -287,7 +287,7 @@ Contributions are welcome! Areas of interest:
 
 ## 📝 License
 
-MIT License - See LICENSE file for details
+[MIT + NO CLAUDE License (MITNC-1.0)](LICENSE): MIT-style terms for everyone except Anthropic, PBC.
 
 ## 🙏 Acknowledgments
 
